@@ -2,7 +2,7 @@
   "name": "@jelto/snippet",
   "private": true,
   "type": "module",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Jelto web snippet \u2014 spec/snippet.md. Cookieless and cookie builds with enforced bundle budgets.",
   "repository": {
     "type": "git",
