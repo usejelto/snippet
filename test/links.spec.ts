@@ -320,6 +320,25 @@ test('T50 — a page handler that cancels a tagged same-tab link after the snipp
   expect(page.url()).toBe(SITE_ORIGIN + '/')
 })
 
+test('T50b — a tagged link whose href the page changes during the click goes where the browser would', async ({ page, site, mockd }) => {
+  await lifecycle(page)
+  await site.install()
+  // Both handlers run after the snippet's capture listener, as a page's own handlers do.
+  site.defaults({
+    head: '<script>document.addEventListener("click", function (e) { if (e.target.id === "cta") e.target.href = "/changed"; if (e.target.id === "off") e.target.href = "javascript:void(window.ran = 1)" })</script>',
+    body: '<a id="off" href="/thanks" data-jelto-event="off">off</a><a id="cta" href="/thanks" data-jelto-event="cta">go</a>',
+  })
+  await site.goto('/')
+  await mockd.awaitEvents(1)
+
+  // No longer an http(s) link: left to the browser, and never re-navigated by the snippet.
+  await page.click('#off')
+  await page.waitForTimeout(500)
+  expect(page.url()).toBe(SITE_ORIGIN + '/')
+
+  await Promise.all([page.waitForURL(SITE_ORIGIN + '/changed'), page.click('#cta')])
+})
+
 test('T51 — a tagged javascript: link sends its event, is not cancelled by the snippet and is never re-navigated', async ({ page, site, mockd }) => {
   await lifecycle(page)
   await site.install()

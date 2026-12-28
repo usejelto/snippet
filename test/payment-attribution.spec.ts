@@ -80,3 +80,22 @@ test('an internal navigation links its own pageview without manufacturing Direct
   expect(requests[0]?.pageview_id).toBe(context.pageview)
   expect(requests[0]).not.toHaveProperty('cohort')
 })
+
+test('a tagged Lemon Squeezy link arrives with the metadata the checkout helper added', async ({ page, site }) => {
+  await lifecycle(page)
+  await site.install()
+  const arrived: string[] = []
+  await page.route('https://store.lemonsqueezy.com/**', async (route) => {
+    arrived.push(route.request().url())
+    await route.fulfill({ contentType: 'text/html', body: 'checkout' })
+  })
+  // The core loads first, so its capture listener sees the link before the helper decorates it.
+  site.defaults({ head: helper, body: '<a id="buy" data-jelto-checkout="lemonsqueezy" data-jelto-event="start_checkout" href="https://store.lemonsqueezy.com/checkout/buy/plan">Buy</a>' })
+  await site.goto('/pricing?utm_source=launch')
+  const pageview = await page.evaluate(() => (window as unknown as { jelto(c: string): { pageviewId: string } }).jelto('context').pageviewId)
+  await Promise.all([page.waitForURL(/store\.lemonsqueezy\.com/), page.click('#buy')])
+  expect(arrived).toHaveLength(1)
+  const query = new URL(arrived[0]!).searchParams
+  expect(query.get('checkout[custom][jelto_pageview]')).toBe(pageview)
+  expect(query.get('checkout[custom][jelto_cohort]')).toBe('launch')
+})

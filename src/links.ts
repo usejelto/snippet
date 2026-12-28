@@ -20,14 +20,13 @@ function click(ev: MouseEvent): void {
   const a = t.closest('a[href]') as HTMLAnchorElement | null
   const tag = t.closest('[data-jelto-event]:not(form)') as HTMLElement | null
   // Preserve modifier, middle-button and new-tab navigation.
-  const other = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button === 1 || a?.target
+  const other = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button || a?.target
 
   let dl = false
   // Download handling (and its `?jl=` rewrite) and the tagged-link wait apply only
   // to a resolved http(s) URL: a data:/blob: href has no real pathname or navigation
   // to decorate, and its "path" is the payload itself.
-  const http = a && /^https?:$/.test(a.protocol)
-  if (http) {
+  if (a && /^https?:$/.test(a.protocol)) {
     const p = a.pathname
     const lower = p.toLowerCase()
     dl = a.hasAttribute('download') || c.fileTypes.some((x) => lower.endsWith('.' + x))
@@ -59,12 +58,14 @@ function click(ev: MouseEvent): void {
       // never delayed. The wait is decided on `window` in the bubble phase, after the
       // page's own handlers: a handler that cancels the click keeps it cancelled, and
       // a javascript:, mailto: or other non-HTTP href is never re-navigated here.
-      if (http && !other && !dl) {
-        const href = a.href
+      // The href is read there too, as the browser itself would: the checkout helper
+      // decorates it in a later capture listener, and the page may have changed it.
+      if (a && !other && !dl) {
         addEventListener(
           'click',
           (e) => {
-            if (e === ev && !e.defaultPrevented) {
+            if (e === ev && !e.defaultPrevented && /^https?:$/.test(a.protocol)) {
+              const href = a.href
               e.preventDefault()
               setTimeout(() => {
                 location.href = href // nosemgrep: js-open-redirect-from-function -- the http(s) link the visitor clicked, followed after the send wait
