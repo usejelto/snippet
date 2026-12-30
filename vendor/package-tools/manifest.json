@@ -2,7 +2,7 @@
   "name": "snippet-package-tools",
   "version": "0.1.1",
   "producer": "contracts",
-  "producer_commit": "1e6cdf007ff6d193de90327d97c43bdb79852244",
+  "producer_commit": "e9d31705813a2f45d5ff1c5a191249de6c5ca2f9",
   "files": {
     "package_component.py": {
       "source": "package_component.py",
