@@ -20,8 +20,10 @@ const GROUPS = [
     file: 'engage.ts',
     rules: 'engagement: the monotonic timer, the pixel maximum, the six triggers',
     // nosemgrep: missing-template-string-indicator -- TypeScript source: its braces are blocks, not interpolations
-    stub: `import type { Config } from './types'
+    stub: `import type { Config, Outgoing } from './types'
+import { send } from './send'
 export function initEngage(_c: Config): void {}
+export function event(ev: Outgoing): void { send(ev) }
 export function pvStart(_id: string, _u: string): void {}
 export function pvEnd(): void {}`,
   },

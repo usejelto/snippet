@@ -1,5 +1,5 @@
 // Engagement tests: the monotonic timer and the scroll-reach pixel maximum.
-// T33, T34, T35, T35b, T35c, T36, T37, T38, T39, T39b, T39c, T40.
+// T33, T34, T35, T35b, T35c, T36, T37, T38, T39, T39b, T39c, T40, T52, T53.
 //
 // Every case here runs on Playwright's fake clock. Engaged time accumulates from
 // `performance.now()`, which `page.clock.install()` fakes along with
@@ -262,4 +262,61 @@ test('T40 — every engagement body is schema-shaped', async ({ page, site, mock
     expect(Number.isInteger(row.e)).toBe(true)
     expect(Number.isInteger(row.sd)).toBe(true)
   }
+})
+
+test('T52 — a reader past the 30-minute cap is still heard from, with the capped total', async ({ page, site, mockd }) => {
+  await boot(page, site)
+  await page.clock.fastForward('31:00')
+  await hide(page)
+  // Nothing was read in between, so there is nothing to report.
+  await show(page, { focus: false })
+  await hide(page)
+  await show(page)
+  await page.clock.fastForward('10:00')
+  await blur(page)
+  await focus(page)
+  await page.clock.fastForward('10:00')
+  await hide(page)
+  await page.clock.runFor(1_000)
+
+  const rows = engagements(await mockd.awaitEvents(4))
+  expect(rows.map((row) => row.e)).toEqual([1_800_000, 1_800_000, 1_800_000])
+  expect(new Set(rows.map((row) => row.pv)).size).toBe(1)
+})
+
+const act: Record<string, () => void> = {
+  'click:download': () => document.getElementById('dl')!.click(),
+  'click:outbound': () => document.getElementById('out')!.click(),
+  tagged: () => document.getElementById('tag')!.click(),
+  custom: () => void window.jelto('event', 'custom'),
+}
+const LINKS = '<a id="dl" href="/App.dmg">d</a><a id="out" href="https://github.com/x">o</a><button id="tag" data-jelto-event="tagged">t</button>'
+
+for (const [name, run] of Object.entries(act)) {
+  test(`T53 — ${name} after a long read carries the reading ahead of it in the same request`, async ({ page, site, mockd }) => {
+    await boot(page, site, { body: LINKS })
+    await page.evaluate(() => addEventListener('click', (event) => event.preventDefault()))
+    const pv = (await mockd.awaitEvents(1))[0]!.id
+    await page.clock.fastForward('31:00')
+    await page.evaluate(run)
+    await page.evaluate(run)
+    await page.clock.runFor(1_500)
+
+    // The second event finds the reading already reported.
+    const events = await mockd.awaitEvents(4)
+    expect(events.map((e) => e.n)).toEqual(['pageview', 'engagement', name, name])
+    expect(events[1]!.pv).toBe(pv)
+    expect(events[1]!.e).toBe(1_800_000)
+    const body = (await mockd.bodies()).find((b) => b.includes('"engagement"'))!
+    expect((JSON.parse(body) as { e: WireEvent[] }).e.slice(0, 2).map((e) => e.n)).toEqual(['engagement', name])
+  })
+}
+
+test('T53 — events on an ordinary short page add no engagement', async ({ page, site, mockd }) => {
+  await boot(page, site, { body: LINKS })
+  await page.evaluate(() => addEventListener('click', (event) => event.preventDefault()))
+  await page.clock.fastForward('04:00')
+  for (const run of Object.values(act)) await page.evaluate(run)
+  await page.clock.runFor(1_500)
+  expect((await mockd.awaitEvents(5)).map((e) => e.n)).toEqual(['pageview', ...Object.keys(act)])
 })

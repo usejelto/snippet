@@ -1,9 +1,9 @@
 // The transport, queue-stub, budget and schema cases.
-// T13, T13b, T16, T17, T18, T19, T20, T22, T25.
+// T13, T13b, T13c, T16, T17, T18, T19, T20, T22, T25.
 
 import { test, expect, validateAgainstSchema } from './fixtures'
 import { SITE_ORIGIN } from './harness/site'
-import { lifecycle, hide } from './harness/browser'
+import { lifecycle, hide, show } from './harness/browser'
 import { gzipSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -31,6 +31,35 @@ test("T13 — a call buffered by §1's stub is drained once after load", async (
   // Draining empties the queue, so a stub loaded twice does not re-send.
   expect(await page.evaluate(() => window.jelto.q?.length ?? 0)).toBe(0)
   expect(await page.evaluate(() => typeof window.jelto)).toBe('function')
+})
+
+for (const [label, attrs, expected] of [
+  ['the automatic pageview goes before queued events, after queued pageviews', {}, ['pageview /masked', 'pageview /', 'early', 'late']],
+  ['with data-auto-pageview="off" the queue keeps its order', { autoPageview: 'off' }, ['early', 'pageview /masked', 'late']],
+] as [string, Record<string, string>, string[]][]) {
+  test(`T13c — ${label}`, async ({ page, site, mockd }) => {
+    await lifecycle(page)
+    await site.install()
+    site.asset('/app.js', STUB + `\nwindow.jelto('event', 'early')\nwindow.jelto('pageview', { u: '/masked' })\nwindow.jelto('event', 'late')`)
+    site.defaults({ attrs, head: '<script src="/app.js"></script>' })
+    await site.goto('/')
+
+    await mockd.awaitEvents(expected.length)
+    const events = (await mockd.quiet(1_200)).filter((e) => e.n !== 'engagement')
+    expect(events.map((e) => (e.n === 'pageview' ? 'pageview ' + new URL(e.u!).pathname : e.n))).toEqual(expected)
+  })
+}
+
+test('T13c — in a background tab a queued event is sent and the pageview still waits', async ({ page, site, mockd }) => {
+  await lifecycle(page, { startHidden: true })
+  await site.install()
+  site.asset('/app.js', STUB + `\nwindow.jelto('event', 'early')`)
+  site.defaults({ head: '<script src="/app.js"></script>' })
+  await site.goto('/')
+  await mockd.awaitEvents(1)
+  expect((await mockd.quiet(1_200)).map((e) => e.n)).toEqual(['early'])
+  await show(page)
+  expect((await mockd.awaitEvents(2)).map((e) => e.n)).toEqual(['early', 'pageview'])
 })
 
 test('T13 — a null or non-array-like entry in the pre-load queue is skipped without throwing, and the pageview still sends', async ({ page, site, mockd }) => {

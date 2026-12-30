@@ -45,13 +45,9 @@ function split(v: string): string[] {
 export function blocked(c: Config): boolean {
   if (new URLSearchParams(location.search).get('jelto_ignore') === '1') return true
   const w = window as unknown as Record<string, unknown>
-  if (navigator.webdriver || w._phantom || w.__nightmare || w.Cypress) return true
-  if (location.protocol === 'file:') return true
-  const h = location.hostname
-  if (!c.allowLocalhost && (/^localhost$/.test(h) || /^127(\.\d+){0,2}\.\d+$/.test(h) || /^\[::1?\]$/.test(h) || /\.local$/.test(h))) {
-    return true
-  }
-  return excluded(c, pagePath(c))
+  if (navigator.webdriver || w._phantom || w.__nightmare || w.Cypress || location.protocol === 'file:') return true
+  if (!c.allowLocalhost && /^(localhost|127(\.\d+){0,2}\.\d+|\[::1?\]|.*\.local)$/.test(location.hostname)) return true
+  return excluded(c, urlPath(c, location.href))
 }
 
 /**
@@ -59,7 +55,7 @@ export function blocked(c: Config): boolean {
  * expanding single stars.
  */
 export function excluded(c: Config, path: string): boolean {
-  for (const pattern of c.exclude) {
+  return c.exclude.some((pattern) => {
     const source =
       '^' +
       pattern
@@ -68,9 +64,8 @@ export function excluded(c: Config, path: string): boolean {
         .replace(/\*/g, '[^/]*')
         .replace(/\0/g, '.*') +
       '$'
-    if (new RegExp(source).test(path)) return true // nosemgrep: detect-non-literal-regexp -- the site owner's data-exclude glob, every metacharacter escaped; * and ** are its only wildcards
-  }
-  return false
+    return new RegExp(source).test(path) // nosemgrep: detect-non-literal-regexp -- the site owner's data-exclude glob, every metacharacter escaped; * and ** are its only wildcards
+  })
 }
 
 /** Return an absolute page URL, retaining the fragment only in hash mode. */
@@ -78,12 +73,7 @@ export function pageUrl(c: Config): string {
   return c.hash ? location.href : location.href.split('#')[0]!
 }
 
-/** The string the exclusion globs are matched against: pathname, plus hash in hash mode. */
-export function pagePath(c: Config): string {
-  return location.pathname + (c.hash ? location.hash : '')
-}
-
-/** The same, for an absolute URL that is not `location` -- the pageview API's supplied `u`. */
+/** What exclusion globs and route changes compare: an absolute URL's pathname, plus hash in hash mode. */
 export function urlPath(c: Config, absolute: string): string {
   const u = new URL(absolute)
   return u.pathname + (c.hash ? u.hash : '')

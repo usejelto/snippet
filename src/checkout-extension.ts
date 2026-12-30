@@ -30,9 +30,10 @@ if (product && tag && api && typeof initial?.cohort === 'string' && !g.jeltoChec
       /* unreadable or refused storage: start with nothing saved */
     }
   }
-  function remember(value: Context): Context {
-    if (memory && (!saved || saved.cohort !== value.cohort || saved.first !== value.first || saved.pageview_id !== value.pageview_id || saved.at <= Date.now() - ttl)) {
-      saved = { ...value, at: Date.now() }
+  const live = () => (saved && saved.at > Date.now() - ttl ? saved : null)
+  function remember(value: Context, at = Date.now()): Context {
+    if (memory && (!live() || saved!.cohort !== value.cohort || saved!.first !== value.first || saved!.pageview_id !== value.pageview_id)) {
+      saved = { ...value, at }
       try {
         sessionStorage.setItem(key, JSON.stringify(saved))
       } catch {
@@ -48,13 +49,18 @@ if (product && tag && api && typeof initial?.cohort === 'string' && !g.jeltoChec
     const q = new URLSearchParams(location.search)
     const returning = ['session_id', 'order_id', 'checkout_id'].some((k) => q.has(k))
     const provider = now.cohort.startsWith('ref:') && isProvider(now.cohort.slice(4))
-    if ((returning || provider) && saved && saved.at > Date.now() - ttl) return saved
-    if (returning || provider) return now.cohort && !provider ? now : null
+    const known = live()
+    if (returning || provider) return known || (now.cohort && !provider ? now : null)
     const page = api!('context') as { active: boolean; pageviewId?: string }
-    now = { ...now, pageview_id: page?.active ? page.pageviewId : undefined }
-    if (now.cohort) return remember(now)
-    if (!document.referrer) return remember(now)
-    return now.pageview_id ? remember({ first: now.first, pageview_id: now.pageview_id }) : null
+    const pageview_id = (page?.active && page.pageviewId) || undefined
+    // A page without a tagged channel keeps the one this tab arrived with, and its expiry.
+    // A bare referrer is not a new channel: a single-page app shows its landing referrer on
+    // every route, and a sign-in or bank page sends the visitor back in the middle of a visit.
+    if (typeof known?.cohort === 'string' && (!now.cohort || now.cohort.startsWith('ref:'))) return remember({ cohort: known.cohort, first: known.first, pageview_id: pageview_id || known.pageview_id }, known.at)
+    now = { ...now, pageview_id }
+    // Direct is claimed only when this tab has not seen a channel, even one that has expired.
+    if (now.cohort || (!document.referrer && (!saved || saved.cohort === ''))) return remember(now)
+    return pageview_id ? remember({ first: now.first, pageview_id }) : null
   }
   context()
   function metadata(): Metadata {

@@ -1,5 +1,5 @@
 // The pageview, skip-rule and lifecycle cases.
-// T1, T1b, T1c, T1d, T2, T3, T4, T5c, T14, T14b, T15, T41, T42, T43, T44.
+// T1, T1b, T1c, T1d, T1e, T2, T3, T4, T5c, T14, T14b, T14c, T15, T15b, T41, T42, T43, T44.
 
 import { test, expect } from './fixtures'
 import { SITE_ORIGIN } from './harness/site'
@@ -41,6 +41,40 @@ test('T1b — a background tab sends nothing until visibilitychange', async ({ p
   await show(page)
   const events = await mockd.awaitEvents(1)
   expect(events.map((e) => e.n)).toEqual(['pageview'])
+})
+
+for (const hash of [false, true]) {
+  test(`T1e — a router that runs in a background tab does not start the visit${hash ? ' (data-hash)' : ''}`, async ({ page, site, mockd }) => {
+    await lifecycle(page, { startHidden: true })
+    await site.install()
+    site.defaults({ attrs: hash ? { hash: true } : {} })
+    await site.goto('/', { from: 'https://news.ycombinator.com/item?id=1' })
+    const referrer = await page.evaluate(() => document.referrer)
+    expect(referrer).toMatch(/^https:\/\/news\.ycombinator\.com\//)
+
+    await page.evaluate(() => {
+      history.replaceState({ idx: 0 }, '')
+      history.replaceState({}, '', '/en?tab=1')
+      location.hash = '#/start'
+    })
+    expect(await mockd.quiet(1_500)).toHaveLength(0)
+
+    await show(page)
+    await mockd.awaitEvents(1)
+    const pageviews = (await mockd.quiet(1_500)).filter((e) => e.n === 'pageview')
+    expect(pageviews.map((e) => [e.u, e.r])).toEqual([[SITE_ORIGIN + '/en?tab=1' + (hash ? '#/start' : ''), referrer]])
+  })
+}
+
+test('T1e — a background tab that is closed unseen sends nothing', async ({ page, site, mockd }) => {
+  await lifecycle(page, { startHidden: true })
+  await site.install()
+  site.defaults({})
+  await site.goto('/')
+  await page.evaluate(() => history.pushState({}, '', '/en'))
+  await page.waitForTimeout(400)
+  await pagehide(page)
+  expect(await mockd.quiet(1_500)).toHaveLength(0)
 })
 
 test('T1c — a bfcache restore sends a second pageview on pageshow', async ({ page, site, mockd }) => {
@@ -170,6 +204,48 @@ test('T14 — pushState sends a second pageview ~300 ms later; replaceState to t
   expect(after.filter((e) => e.n === 'pageview')).toHaveLength(2)
 })
 
+test('T14c — only a path change is a new page; the helpers still read the current query', async ({ page, site, mockd }) => {
+  await lifecycle(page)
+  await site.install()
+  site.defaults({})
+  await site.goto('/search?utm_source=launch')
+  await mockd.awaitEvents(1)
+
+  const url = await page.evaluate(() => {
+    history.replaceState({}, '', '/search')
+    history.pushState({}, '', '/search?q=shoes')
+    return (window.jelto('context') as { active: boolean; url: string }).url
+  })
+  expect(url).toBe(SITE_ORIGIN + '/search?q=shoes')
+  expect((await mockd.quiet(1_500)).map((e) => e.n)).toEqual(['pageview'])
+
+  // The router leaves and comes back with another query before the URL settles.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/loading')
+    history.replaceState({}, '', '/search?q=boots')
+  })
+  expect((await mockd.quiet(1_500)).map((e) => e.n)).toEqual(['pageview'])
+  expect(await page.evaluate(() => window.jelto('context'))).toMatchObject({ active: true, url: SITE_ORIGIN + '/search?q=boots' })
+
+  // A new path is one page, whatever happens to its query before it settles.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/shoes?size=42')
+    history.replaceState({}, '', '/shoes?size=43')
+  })
+  await expect.poll(async () => (await mockd.events()).filter((e) => e.n === 'pageview').length).toBe(2)
+  let pageviews = (await mockd.quiet(1_500)).filter((e) => e.n === 'pageview')
+  expect(pageviews.slice(1).map((e) => [e.u, e.r])).toEqual([[SITE_ORIGIN + '/shoes?size=43', SITE_ORIGIN + '/search?q=boots']])
+
+  // The page can still count a query change itself.
+  await page.evaluate(() => {
+    history.replaceState({}, '', '/shoes?size=44')
+    window.jelto('pageview')
+  })
+  await expect.poll(async () => (await mockd.events()).filter((e) => e.n === 'pageview').length).toBe(3)
+  pageviews = (await mockd.events()).filter((e) => e.n === 'pageview')
+  expect(pageviews[2]!.u).toBe(SITE_ORIGIN + '/shoes?size=44')
+})
+
 test('T14b — data-spa="off": pushState sends nothing', async ({ page, site, mockd }) => {
   await lifecycle(page)
   await site.install()
@@ -195,6 +271,20 @@ test('T15 — data-hash: the fragment is in u and hashchange sends a pageview', 
   const events = await mockd.awaitEvents(2)
   const hashed = events.filter((e) => e.n === 'pageview').map((e) => e.u)
   expect(hashed).toContain(SITE_ORIGIN + '/app#/docs')
+})
+
+test('T15b — data-hash: a query change is not a new page, a fragment change is', async ({ page, site, mockd }) => {
+  await lifecycle(page)
+  await site.install()
+  site.defaults({ attrs: { hash: true } })
+  await site.goto('/app#/list')
+  await mockd.awaitEvents(1)
+
+  await page.evaluate(() => history.replaceState({}, '', '/app?debug=1#/list'))
+  expect(await mockd.quiet(1_500)).toHaveLength(1)
+
+  await page.evaluate(() => history.pushState({}, '', '/app?debug=1#/item'))
+  await expect.poll(async () => (await mockd.events()).filter((e) => e.n === 'pageview').map((e) => e.u)).toEqual([SITE_ORIGIN + '/app#/list', SITE_ORIGIN + '/app?debug=1#/item'])
 })
 
 test('T41 — data-auto-pageview="off": nothing on load or pushState, two manual pageviews, engagement between them', async ({ page, site, mockd }) => {

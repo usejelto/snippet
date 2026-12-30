@@ -34,11 +34,8 @@ export function initSend(c: Config): void {
   // cookieless build.
   if (__JELTO_COOKIE__) initVid()
   setInterval(flush, 1000)
-  const t = (): void => flush(true)
-  addEventListener('pagehide', t)
-  addEventListener('visibilitychange', () => {
-    if (document.hidden) t()
-  })
+  addEventListener('pagehide', () => flush(true))
+  addEventListener('visibilitychange', () => flush(document.hidden))
 }
 
 /**
@@ -83,7 +80,7 @@ export function send(ev: Outgoing): boolean {
 export function flush(force?: boolean, count = Math.min(q.length, 100)): void {
   try {
     const now = performance.now()
-    if (!q.length || Date.now() < until || (!force && now - last < 1000)) return
+    if (!q.length || stopped() || (!force && now - last < 1000)) return
     // Wire §2 limits both event count and UTF-8 bytes, including the envelope.
     const body = JSON.stringify({ v: 1, p: cfg.product, e: q.slice(0, count) })
     if (new Blob([body]).size > 65536) {
@@ -101,20 +98,18 @@ export function flush(force?: boolean, count = Math.min(q.length, 100)): void {
     if (typeof fetch == 'function') {
       fetch(cfg.endpoint, { method: 'POST', keepalive: true, body })
         .then((r) => r.text())
-        .then(stop, hush)
+        .then(stop, () => {})
     } else navigator.sendBeacon(cfg.endpoint, body)
   } catch {
     /* a failed transport drops the batch, never throws into the host page */
   }
 }
 
-function hush(): void {}
-
 /** wire §8: a `web`-scoped `stop` halts sending until `until` (Unix seconds). */
 function stop(text: string): void {
   try {
     const s = (JSON.parse(text) as { stop?: { until: number; scope: string } }).stop
-    if (s && s.scope == 'web') {
+    if (s?.scope == 'web') {
       until = s.until * 1000
       dispatchEvent(new Event('jelto:pageview'))
     }

@@ -47,10 +47,10 @@ function today(): string {
 }
 
 /**
- * Read first-touch memory only when enabled. Delete entries older than 30 days and
- * tolerate unavailable storage.
+ * Read first-touch memory only when enabled, as the fields an outgoing event carries.
+ * Delete entries older than 30 days and tolerate unavailable storage.
  */
-function read(): { f: string; fd: string } | undefined {
+export function memory(): { f: string; fd: string } | undefined {
   if (c.memory) {
     try {
       const v = localStorage.getItem(KEY) || ''
@@ -72,7 +72,7 @@ function read(): { f: string; fd: string } | undefined {
  * jelto('cohort').
  */
 export function cohort(): string {
-  const m = read()
+  const m = memory()
   firstTouch = !!m
   return m ? m.f : own()
 }
@@ -82,20 +82,10 @@ export function cohort(): string {
  * Append textually: URLSearchParams would encode the cohort’s required ~ separators.
  */
 export function decorate(href: string): string {
-  const i = href.indexOf('#')
-  const base = i < 0 ? href : href.slice(0, i)
-  if (/[?&](jl|utm_source)=/.test(base)) return href
+  const base = href.split('#')[0]!
   const l = cohort()
-  if (!l) return href
-  return base + (base.indexOf('?') < 0 ? '?' : '&') + 'jl=' + l + (firstTouch ? '&jt=first' : '') + (i < 0 ? '' : href.slice(i))
-}
-
-/**
- * Read attribution for an outgoing event; expired entries are removed. Disabled memory
- * performs no storage access.
- */
-export function memory(): { f?: string; fd?: string } {
-  return read() || {}
+  if (!l || /[?&](jl|utm_source)=/.test(base)) return href
+  return base + (base.includes('?') ? '&' : '?') + 'jl=' + l + (firstTouch ? '&jt=first' : '') + href.slice(base.length)
 }
 
 /**
@@ -105,7 +95,7 @@ export function memory(): { f?: string; fd?: string } {
 export function remember(): void {
   if (!c.memory) return
   const l = own()
-  if (l && !read()) {
+  if (l && !memory()) {
     try {
       localStorage.setItem(KEY, l + '|' + today())
     } catch {

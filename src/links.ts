@@ -1,12 +1,13 @@
 import type { Config, Outgoing, Props } from './types'
-import { send, flush } from './send'
+import { flush } from './send'
+import { event } from './engage'
 import { decorate } from './cohort'
 
 let c: Config
 const rewritten = new WeakMap<HTMLAnchorElement, [string, string]>()
 
 function fire(ev: Outgoing): void {
-  send(ev)
+  event(ev)
   flush()
 }
 

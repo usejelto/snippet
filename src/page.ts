@@ -1,12 +1,16 @@
 import type { Config, EventOptions, PageContext, Props } from './types'
-import { blocked, excluded, pagePath, pageUrl, urlPath } from './config'
+import { blocked, excluded, pageUrl, urlPath } from './config'
 import { send, stopped, uuid } from './send'
 import { cohort, remember, firstTouch } from './cohort'
-import { pvEnd, pvStart } from './engage'
+import { event, pvEnd, pvStart } from './engage'
 
 let cfg: Config
-/** Last accepted pageview URL, used for SPA deduplication and the next referrer. */
+/** The current page's URL, used by the helpers and as the next referrer. */
 let cur = ''
+/** Its path, with the fragment in hash mode: what makes a route change a new page. */
+let path = ''
+/** The first automatic pageview is held until the tab is visible. */
+let waiting = false
 let timer = 0
 let pageviewId: string | null = null
 let active = true
@@ -31,48 +35,53 @@ export function initPage(c: Config): void {
   // The loader stub's queue holds api() argument lists, replayed below.
   const stub = g.jelto as { q?: Parameters<typeof api>[] } | undefined
   g.jelto = api
-  const buffered = stub && stub.q
-  if (buffered) {
-    try {
-      for (const call of buffered) api.apply(0, call)
-    } catch {
-      /* a malformed pre-load queue must not throw into the host page */
-    }
-    buffered.length = 0
-  }
 
-  if (!c.autoPageview) return
-
-  if (c.spa) {
-    for (const k of ['pushState', 'replaceState'] as const) {
-      const inner = history[k]
-      history[k] = function (this: History, d: unknown, t: string, u?: string | URL | null): void {
-        inner.call(this, d, t, u)
-        moved()
+  if (c.autoPageview) {
+    if (c.spa) {
+      for (const k of ['pushState', 'replaceState'] as const) {
+        const inner = history[k]
+        history[k] = function (this: History, d: unknown, t: string, u?: string | URL | null): void {
+          inner.call(this, d, t, u)
+          moved()
+        }
       }
+      addEventListener('popstate', moved)
     }
-    addEventListener('popstate', moved)
+    if (c.hash) addEventListener('hashchange', moved)
+    addEventListener('pageshow', (e) => {
+      if (e.persisted) pageview()
+    })
+    addEventListener('visibilitychange', shown)
+    waiting = document.hidden
   }
-  if (c.hash) addEventListener('hashchange', moved)
-  addEventListener('pageshow', (e) => {
-    if (e.persisted) pageview()
-  })
 
-  if (document.hidden) addEventListener('visibilitychange', shown)
-  else pageview()
+  const calls = stub?.q?.splice?.(0) || []
+  // Only a pageview carries the referrer, so queued events follow the automatic one.
+  // Queued pageviews keep their place before it.
+  if (c.autoPageview && !waiting) {
+    calls.push(['pageview'])
+    calls.sort((a, b) => +(a?.[0] == 'event') - +(b?.[0] == 'event'))
+  }
+  for (const call of calls) {
+    try {
+      api.apply(0, call)
+    } catch {
+      /* a malformed queued call must not throw into the host page */
+    }
+  }
 }
 
 /** A prerendered or background tab waits, and fires once. */
 function shown(): void {
-  if (!document.hidden) {
-    removeEventListener('visibilitychange', shown)
+  if (waiting && !document.hidden) {
+    waiting = false
     pageview()
   }
 }
 
 function api(cmd: string, a?: unknown, b?: unknown, options?: EventOptions): string | PageContext | { cohort: string; first: boolean } | void {
   try {
-    if (cmd == 'event') send({ n: a as string, props: b as Props, i: options?.interactive })
+    if (cmd == 'event') event({ n: a as string, props: b as Props, i: options?.interactive })
     else if (cmd == 'pageview') pageview(a as { u?: string; r?: string })
     else if (cmd == 'context') return context()
     else if (cmd == 'cohort') return cohort()
@@ -86,22 +95,31 @@ function api(cmd: string, a?: unknown, b?: unknown, options?: EventOptions): str
   }
 }
 
-/** Wait for router URL/title updates before sending; unchanged URLs are deduplicated. */
+/**
+ * Wait for router URL/title updates before sending. Only a new path is a new page: a
+ * query change updates the URL the helpers read and sends nothing.
+ */
 function moved(): void {
   clearTimeout(timer)
-  if (pageUrl(cfg) == cur && active) return
+  if (waiting || (same() && active)) return
   // Cancel helper dwell immediately, before the existing route debounce.
   active = false
   changed()
   timer = setTimeout(() => {
-    const u = pageUrl(cfg)
     // A router may leave and return before its URL settles. Preserve the unchanged-page
     // rule and resume the original helper context in that case.
-    if (u == cur && pageviewId) {
+    if (same() && pageviewId) {
       active = true
       changed()
-    } else pageview({ u, r: cur })
+    } else pageview({ r: cur })
   }, 300)
+}
+
+/** Whether the tab still shows the current page; keeps that page's URL up to date. */
+function same(): boolean {
+  if (urlPath(cfg, location.href) != path) return false
+  cur = pageUrl(cfg)
+  return true
 }
 
 /**
@@ -109,38 +127,33 @@ function moved(): void {
  * the whole event. Flush outgoing engagement before replacing the pageview; start new
  * engagement only after send succeeds.
  */
-function pageview(opts?: { u?: string; r?: string }): void {
+function pageview(o?: { u?: string; r?: string }): void {
   try {
-    const o = opts || {}
-    const u = o.u ? new URL(o.u, location.href).href : pageUrl(cfg)
-    if (cur) pvEnd()
-    active = !blocked(cfg) && !excluded(cfg, o.u ? urlPath(cfg, u) : pagePath(cfg)) && !stopped()
+    const u = o?.u ? new URL(o.u, location.href).href : pageUrl(cfg)
+    const p = urlPath(cfg, u)
+    pvEnd()
     pageviewId = null
-    if (!active) {
-      changed()
-      return
-    }
-    const r = o.r == null ? document.referrer : o.r
+    const r = o?.r ?? document.referrer
     const id = uuid()
-    if (
-      !send({
+    // send() refuses a blocked or stopped page.
+    active =
+      !excluded(cfg, p) &&
+      send({
         n: 'pageview',
         id,
         u,
         r: /^https?:\/\//.test(r) ? r : undefined,
         w: screen.width,
       })
-    ) {
-      active = false
-      changed()
-      return
+    if (active) {
+      // Write first-touch memory after sending, so newly stored attribution applies to
+      // subsequent events.
+      remember()
+      cur = u
+      path = p
+      pageviewId = id
+      pvStart(id, u)
     }
-    // Write first-touch memory after sending, so newly stored attribution applies to
-    // subsequent events.
-    remember()
-    cur = u
-    pageviewId = id
-    pvStart(id, u)
     changed()
   } catch {
     /* a failed pageview must not throw into the host page */
