@@ -48,7 +48,7 @@ export { expect }
  * `spec/wire-v1.schema.json`".
  *
  * It runs `spec/wirecheck` -- the SAME validator `spec/conformance`'s W1 uses
- * and the same one `make dogfood-wire` runs over a week of real SDK traffic.
+ * and the same one `spec/wirecheck/dogfood` runs over captured SDK traffic.
  * A second copy compiled here in TypeScript could drift from the schema the
  * server is held equal to, and then the snippet's evidence would be against a
  * validator nothing else ran. The shared package prevents that drift for

@@ -15,7 +15,7 @@ export interface PageContext {
 
 /** One event on the wire. §3's common fields plus §5.1's web fields. */
 export interface Ev {
-  /** §3 `id`: UUIDv7 where available, else v4. Never the nil UUID. */
+  /** §3 `id`: UUID v4 here; the wire prefers v7. Never the nil UUID. */
   id: string
   /** §3 `n`: `^[a-z0-9_:.-]{1,64}$`. */
   n: string

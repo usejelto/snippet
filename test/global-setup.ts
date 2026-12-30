@@ -19,7 +19,7 @@ export default function globalSetup(): void {
   // Built with the budget lifted, deliberately. The budget is itself a TEST
   // CASE -- T20, in test/transport.spec.ts -- and a global setup that refused
   // to build an over-budget bundle would report one failure ("setup failed")
-  // where the suite has fifty-nine other answers to give. `make snippet` is
+  // where the rest of the suite still has answers to give. `make build` is
   // the target that enforces it; T20 is the case that measures it.
   execFileSync('node', ['build.mjs', '--budget', '1000000'], { cwd: SNIPPET_DIR, stdio: 'inherit' })
 

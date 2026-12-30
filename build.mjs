@@ -34,7 +34,7 @@ const VARIANTS = [
   {
     file: 'jelto.cookie.js',
     cookie: true,
-    // Shared-source ceiling plus the measured 218-byte cookie-mode cost (§7.3).
+    // Shared-source ceiling plus the measured 218-byte cookie-mode cost.
     budget: 3538,
     rule: 'cookie-mode bundle budget',
     what: 'the opt-in cookie mode',
@@ -107,7 +107,7 @@ const promisesCookie = (file) => /\.cookie\./.test(file)
 for (const b of built) {
   const text = b.raw.toString('utf8')
   for (const [name, re] of FORBIDDEN) {
-    if (re.test(text)) fail(`make snippet: the CSP-safety rule forbids ${name} in the emitted ${b.file}\n`)
+    if (re.test(text)) fail(`snippet build: the CSP-safety rule forbids ${name} in the emitted ${b.file}\n`)
   }
 
   const hasCode = COOKIE_CODE.test(text)
@@ -119,7 +119,7 @@ for (const b of built) {
   if (promisesCookie(b.file)) {
     if (!hasCode || !hasName || !hasModule) {
       fail(
-        `make snippet: ${b.file} is the COOKIE build and does not carry cookie mode ` +
+        `snippet build: ${b.file} is the COOKIE build and does not carry cookie mode ` +
           `(document.cookie: ${hasCode}, ${'jelto_vid'}: ${hasName}, src/vid.ts in graph: ${hasModule}).\n` +
           `  It is the cookieless bundle under the cookie name. A site loading this file publishes\n` +
           `  that it sets a cookie, so shipping it setting none is a false statement made under\n` +
@@ -128,7 +128,7 @@ for (const b of built) {
     }
   } else if (hasCode || hasName || hasModule) {
     fail(
-      `make snippet: ${b.file} is the DEFAULT build and carries cookie code ` +
+      `snippet build: ${b.file} is the DEFAULT build and carries cookie code ` +
         `(document.cookie: ${hasCode}, ${'jelto_vid'}: ${hasName}, src/vid.ts in graph: ${hasModule}).\n` +
         `  The cookieless bundle must be byte-identical whether or not the cookie build is\n` +
         `  enabled. __JELTO_COOKIE__ must be a literal \`false\` here so esbuild folds the branch\n` +
@@ -140,7 +140,7 @@ for (const b of built) {
   const pct = ((b.gzipped / budget) * 100).toFixed(1)
   process.stdout.write(`  ${b.file.padEnd(44)}${String(b.raw.length).padStart(8)} B raw   (${b.what})\n` + `  ${' '.repeat(42)}${String(b.gzipped).padStart(8)} B gzipped of ${budget} B (${b.rule}) — ${pct} %\n`)
   if (b.gzipped > budget) {
-    fail(`make snippet: ${b.file} is over its ${b.rule} by ${b.gzipped - budget} B.\n` + `  The number is re-argued in the SPEC against this measurement, in its own commit.\n` + `  It is not raised here to match what the code turned out to weigh.\n`)
+    fail(`snippet build: ${b.file} is over its ${b.rule} by ${b.gzipped - budget} B.\n` + `  The number is re-argued in the SPEC against this measurement, in its own commit.\n` + `  It is not raised here to match what the code turned out to weigh.\n`)
   }
 }
 
@@ -162,16 +162,16 @@ for (const name of extensions) {
   const budget = name === 'checkout' ? 2250 : 2000
   process.stdout.write(`  ${file}: ${size} B gzipped (optional, budget ${budget} B)\n`)
   for (const [fname, re] of FORBIDDEN) {
-    if (re.test(text)) fail(`make snippet: the CSP-safety rule forbids ${fname} in the emitted ${file}\n`)
+    if (re.test(text)) fail(`snippet build: the CSP-safety rule forbids ${fname} in the emitted ${file}\n`)
   }
-  // Checkout may retain bounded channel context and its pageview reference in this tab; the visibility
-  // helper remains storage-free.
+  // Checkout may retain bounded channel context and its pageview reference in this tab, and entry its
+  // group id; the other helpers remain storage-free.
   if (size > budget || COOKIE_CODE.test(text) || /localStorage|indexedDB|\bcaches\b/.test(text) || (!['checkout', 'entry'].includes(name) && /sessionStorage/.test(text))) fail(`${file} violates extension size/storage contract\n`)
 }
 const expected = new Set([...VARIANTS.map((v) => v.file), ...extensions.map((name) => `jelto.${name}.js`)])
 const stray = readdirSync(outdir).filter((f) => !expected.has(f))
 if (stray.length > 0) {
-  fail(`make snippet: dist carries more than ${[...expected].join(' and ')}: ${stray.join(', ')}\n`)
+  fail(`snippet build: dist carries more than ${[...expected].join(' and ')}: ${stray.join(', ')}\n`)
 }
 
 if (failed) process.exit(1)

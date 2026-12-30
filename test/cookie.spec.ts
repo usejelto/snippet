@@ -3,7 +3,7 @@
 //
 // WHICH CASES RUN AGAINST WHICH FILE, decided here and stated once.
 //
-// Every pageview, click, engagement and transport case elsewhere in this suite runs
+// The cases in the pageview, links, engagement and transport specs run
 // against `jelto.js` and only `jelto.js`. None of them is re-pointed at the cookie build,
 // parameterised over both, or weakened to hold for either. That is a direct consequence of
 // the cookieless bundle being required to stay byte-identical whether or not the cookie
@@ -241,14 +241,14 @@ test('TC9 — every cookie-mode body validates against spec/wire-v1.schema.json'
   await hide(page)
   await mockd.awaitEvents(3)
 
-  // The same validator T22, T40, conformance W1 and `make dogfood-wire` use:
+  // The same validator T22, T40, conformance W1 and `spec/wirecheck/dogfood` use:
   // `vid` is a field the schema knows since wire rev 0.20, so this is a real
   // check and not a permissive one.
   validateAgainstSchema(await mockd.bodies())
 })
 
 test('TC10 — jelto.cookie.js is within its gzipped budget', () => {
-  // 3 218 B = the 3 000 B ceiling for the shared source plus the 218 B the
+  // 3 538 B = the 3 320 B ceiling for the shared source plus the 218 B the
   // cookie mode measured at its first build. The cookie bundle therefore has exactly
   // the headroom the shared-source budget already grants and none of its own: a new
   // cookie-only rule reopens the cookie-mode budget, and a change to the shared source

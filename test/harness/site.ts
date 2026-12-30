@@ -14,7 +14,7 @@ export const CDN = 'https://cdn.jelto.example/jelto.js'
 export const CDN_COOKIE = 'https://cdn.jelto.example/jelto.cookie.js'
 
 /** Each served URL and the built file it answers with. Served from disk so
- *  every case runs against the bytes `make snippet` would ship, not a rebuilt
+ *  every case runs against the bytes `make build` would ship, not a rebuilt
  *  approximation of them. */
 const BUNDLES: Record<string, string> = {
   [CDN]: path.resolve(here, '../../dist/jelto.js'),
@@ -41,8 +41,8 @@ export interface PageSpec {
   /** false serves the page with no snippet tag at all (a referring page). */
   snippet?: boolean
   /** Which built bundle this page's tag points at. Defaults to `Site.bundle`,
-   *  which defaults to `CDN` -- so every case keeps running against
-   *  `jelto.js` and only `jelto.js` without saying so. */
+   *  which defaults to `CDN` -- so a case runs against `jelto.js`
+   *  unless it says otherwise. */
   src?: string
 }
 

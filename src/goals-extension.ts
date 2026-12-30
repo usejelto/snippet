@@ -1,4 +1,5 @@
-// Optional visibility goals. Only the explicit event name is collected.
+// Optional visibility goals and tagged-form submits. Only the explicit event name
+// and a form's declared data-jelto-event-* props are collected.
 // The main tracker owns eligibility and accepted pageview identity.
 import type { EventOptions, PageContext, Props } from './types'
 

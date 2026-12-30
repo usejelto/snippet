@@ -84,9 +84,7 @@ test('T49b — with the stub, the call is queued and never returns a label', asy
 
   // The pre-load queue stub pushes onto `q` and does not return the push, so the
   // answer is `undefined`. What the checkout accessor's contract makes normative is the part
-  // that holds for any stub the page might write: never a label. Through v0.9 this rule said
-  // "the stub's push() result, an integer", which that stub does not
-  // return -- corrected in v0.10, and this is the case that found it.
+  // that holds for any stub the page might write: never a label.
   const value = await page.evaluate(() => (window as unknown as { __value: unknown }).__value)
   expect(value).toBeUndefined()
   expect(typeof value).not.toBe('string')
